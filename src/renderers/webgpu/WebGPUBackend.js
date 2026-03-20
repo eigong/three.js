@@ -21,6 +21,11 @@ import { warnOnce, error } from '../../utils.js';
 const _clearValue = { r: 0, g: 0, b: 0, a: 1 };
 
 /**
+ * Fork note: This backend exposes the active render pass through a lightweight hook
+ * so host integrations can append external draw calls before the pass is ended.
+ */
+
+/**
  * A backend implementation targeting WebGPU.
  *
  * @private
@@ -617,6 +622,112 @@ class WebGPUBackend extends Backend {
 	}
 
 	/**
+	 * Returns `true` if an external render pass hook callback is currently registered.
+	 *
+	 * @private
+	 * @return {boolean} Whether a callback is registered or not.
+	 */
+	_hasExternalRenderPassHook() {
+
+		const renderer = this.renderer;
+
+		return renderer !== null &&
+			typeof renderer.getExternalRenderPassHook === 'function' &&
+			typeof renderer.getExternalRenderPassHook() === 'function';
+
+	}
+
+	/**
+	 * Builds the payload for the external render pass hook callback.
+	 *
+	 * @private
+	 * @param {RenderContext} renderContext - The render context.
+	 * @param {Object} renderContextData - Cached render context data.
+	 * @return {?Object} The hook payload, or `null` if the current pass is unsupported.
+	 */
+	_buildExternalRenderPassHookInfo( renderContext, renderContextData ) {
+
+		if ( renderContextData.currentPass === null || renderContextData.encoder === undefined || renderContextData.descriptor === undefined ) {
+
+			return null;
+
+		}
+
+		const descriptor = renderContextData.descriptor;
+		const colorAttachments = descriptor.colorAttachments;
+
+		if ( Array.isArray( colorAttachments ) === false || colorAttachments.length === 0 ) {
+
+			return null;
+
+		}
+
+		const colorAttachment = colorAttachments[ 0 ];
+		const depthStencilAttachment = descriptor.depthStencilAttachment || null;
+		const colorAttachmentView = colorAttachment.view || null;
+
+		if ( colorAttachmentView === null ) {
+
+			return null;
+
+		}
+
+		const resolveTargetView = colorAttachment.resolveTarget || null;
+		const depthStencilAttachmentView = depthStencilAttachment ? depthStencilAttachment.view || null : null;
+		const sampleCount = this.utils.getSampleCountRenderContext( renderContext );
+		const isDefaultCanvasTarget = renderContext.textures === null;
+
+		return {
+			renderer: this.renderer,
+			renderPassEncoder: renderContextData.currentPass,
+			commandEncoder: renderContextData.encoder,
+			colorFormat: this.utils.getCurrentColorFormat( renderContext ),
+			depthStencilFormat: ( renderContext.depth === true || renderContext.stencil === true ) ? this.utils.getCurrentDepthStencilFormat( renderContext ) : null,
+			sampleCount,
+			isDefaultCanvasTarget,
+			renderTarget: renderContext.renderTarget || null,
+			camera: renderContext.camera || null,
+			colorAttachmentView,
+			resolveTargetView,
+			depthStencilAttachmentView,
+			// The active color attachment cannot be sampled in the same render pass.
+			// External consumers need a separately produced texture if they want scene-color sampling.
+			sampleableColorTextureView: null,
+			// Standard render-pass depth attachments are not exposed as sampleable float textures.
+			// External consumers such as Effekseer expect a regular sampled float texture here, not a raw depth view.
+			sampleableDepthTextureView: null
+		};
+
+	}
+
+	/**
+	 * Invokes the external render pass hook callback if supported for the current pass.
+	 *
+	 * @private
+	 * @param {RenderContext} renderContext - The render context.
+	 * @param {Object} renderContextData - Cached render context data.
+	 */
+	_invokeExternalRenderPassHook( renderContext, renderContextData ) {
+
+		if ( this._hasExternalRenderPassHook() === false ) {
+
+			return;
+
+		}
+
+		const info = this._buildExternalRenderPassHookInfo( renderContext, renderContextData );
+
+		if ( info === null ) {
+
+			return;
+
+		}
+
+		this.renderer.getExternalRenderPassHook()( info );
+
+	}
+
+	/**
 	 * This method is executed at the beginning of a render call and prepares
 	 * the WebGPU state for upcoming render calls
 	 *
@@ -1040,7 +1151,8 @@ class WebGPUBackend extends Backend {
 
 		} else if ( renderContextData.currentPass ) {
 
-		  renderContextData.currentPass.end();
+			this._invokeExternalRenderPassHook( renderContext, renderContextData );
+			renderContextData.currentPass.end();
 
 		}
 

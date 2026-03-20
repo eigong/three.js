@@ -19,6 +19,11 @@ const debugHandler = {
 */
 
 /**
+ * Fork note: This renderer exposes an external render pass hook for integrations
+ * that need access to the active WebGPU render pass.
+ */
+
+/**
  * This renderer is the new alternative of `WebGLRenderer`. `WebGPURenderer` has the ability
  * to target different backends. By default, the renderer tries to use a WebGPU backend if the
  * browser supports WebGPU. If not, `WebGPURenderer` falls backs to a WebGL 2 backend.
@@ -94,11 +99,51 @@ class WebGPURenderer extends Renderer {
 		 */
 		this.isWebGPURenderer = true;
 
+		/**
+		 * Optional callback invoked while the current WebGPU render pass is still open.
+		 *
+		 * @private
+		 * @type {?Function}
+		 * @default null
+		 */
+		this._externalRenderPassHook = null;
+
 		if ( typeof __THREE_DEVTOOLS__ !== 'undefined' ) {
 
 			__THREE_DEVTOOLS__.dispatchEvent( new CustomEvent( 'observe', { detail: this } ) );
 
 		}
+
+	}
+
+	/**
+	 * Registers a callback that is invoked before the current render pass is ended.
+	 *
+	 * @param {?Function} callback - The callback to invoke, or `null` to clear it.
+	 * @return {WebGPURenderer} A reference to this renderer.
+	 */
+	setExternalRenderPassHook( callback ) {
+
+		if ( callback !== null && typeof callback !== 'function' ) {
+
+			throw new TypeError( 'WebGPURenderer.setExternalRenderPassHook: callback must be a function or null.' );
+
+		}
+
+		this._externalRenderPassHook = callback;
+
+		return this;
+
+	}
+
+	/**
+	 * Returns the current external render pass hook callback.
+	 *
+	 * @return {?Function} The callback, or `null` if no callback is registered.
+	 */
+	getExternalRenderPassHook() {
+
+		return this._externalRenderPassHook;
 
 	}
 

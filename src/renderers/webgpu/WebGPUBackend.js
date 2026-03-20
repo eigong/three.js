@@ -694,7 +694,7 @@ class WebGPUBackend extends Backend {
 			// External consumers need a separately produced texture if they want scene-color sampling.
 			sampleableColorTextureView: null,
 			// Standard render-pass depth attachments are not exposed as sampleable float textures.
-			// External consumers such as Effekseer expect a regular sampled float texture here, not a raw depth view.
+			// External consumers that sample depth expect a regular sampled texture here, not a raw depth view.
 			sampleableDepthTextureView: null
 		};
 
